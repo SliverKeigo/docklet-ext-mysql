@@ -11,12 +11,12 @@ use docklet_driver_api::{
     ColumnInfo, ConnectionConfig, ConnectionId, ConnectionSummary, ConstraintInfo, ConstraintKind,
     DatabaseDriver, DatabaseError, DatabaseKind, ExportedDdl, ForeignKeyTarget, IndexColumn,
     IndexInfo, ObjectKind, QueryColumn, QueryId, QueryRequest, QueryResult, QueryRow,
-    ReferencingKey, SchemaInfo, SchemaObject, Secret, TableDescription, TableDetails, TableInfo,
+    ReferencingKey, SchemaInfo, SchemaObject, Secret, SslMode, TableDescription, TableDetails, TableInfo,
     TableStats, TriggerInfo, Value,
 };
 use mysql::consts::ColumnType;
 use mysql::prelude::*;
-use mysql::{Conn, OptsBuilder, Value as MyValue};
+use mysql::{Conn, OptsBuilder, SslOpts, Value as MyValue};
 
 struct Session {
     conn: Mutex<Conn>,
@@ -33,6 +33,7 @@ impl Session {
         database: Option<&str>,
         user: &str,
         password: Option<&str>,
+        ssl_mode: SslMode,
     ) -> Result<Self, DatabaseError> {
         if host.trim().is_empty() {
             return Err(DatabaseError::InvalidConfig {
@@ -49,16 +50,39 @@ impl Session {
                 message: "user is required".into(),
             });
         }
-        let mut opts = OptsBuilder::new()
+        let mut base = OptsBuilder::new()
             .ip_or_hostname(Some(host.trim()))
             .tcp_port(port)
             .user(Some(user.trim()))
             .pass(password)
             .tcp_connect_timeout(Some(Duration::from_secs(15)));
         if let Some(db) = database.map(str::trim).filter(|s| !s.is_empty()) {
-            opts = opts.db_name(Some(db));
+            base = base.db_name(Some(db));
         }
-        let conn = Conn::new(opts.clone()).map_err(connect_error)?;
+        let tls_opts = || SslOpts::default().with_danger_accept_invalid_certs(true);
+        let (conn, opts) = match ssl_mode {
+            SslMode::Disable => {
+                let opts = base.ssl_opts(None);
+                (Conn::new(opts.clone()).map_err(connect_error)?, opts)
+            }
+            SslMode::Require => {
+                let opts = base.ssl_opts(Some(tls_opts()));
+                (Conn::new(opts.clone()).map_err(connect_error)?, opts)
+            }
+            SslMode::Prefer => {
+                let with_tls = base.clone().ssl_opts(Some(tls_opts()));
+                match Conn::new(with_tls.clone()) {
+                    Ok(c) => (c, with_tls),
+                    Err(err) if matches!(err, mysql::Error::MySqlError(_)) => {
+                        return Err(connect_error(err));
+                    }
+                    Err(_) => {
+                        let plain = base.ssl_opts(None);
+                        (Conn::new(plain.clone()).map_err(connect_error)?, plain)
+                    }
+                }
+            }
+        };
         let conn_id = conn.connection_id();
         Ok(Self {
             conn: Mutex::new(conn),
@@ -303,13 +327,14 @@ impl DatabaseDriver for MysqlDriver {
         config: ConnectionConfig,
         secret: Option<Secret>,
     ) -> Result<ConnectionSummary, DatabaseError> {
-        let (host, port, database, user) = match config {
+        let (host, port, database, user, ssl_mode) = match config {
             ConnectionConfig::Mysql {
                 host,
                 port,
                 database,
                 user,
-            } => (host, port, database, user),
+                ssl_mode,
+            } => (host, port, database, user, ssl_mode.unwrap_or_default()),
             other => {
                 return Err(DatabaseError::InvalidConfig {
                     message: format!("expected a Mysql config, got {:?}", other.kind()),
@@ -322,6 +347,7 @@ impl DatabaseDriver for MysqlDriver {
             database.as_deref(),
             &user,
             secret.as_ref().map(|s| s.expose()),
+            ssl_mode,
         )?);
         let server_version = session.server_version();
         let id = ConnectionId(format!("mysql-{}", self.next.fetch_add(1, Ordering::SeqCst)));
@@ -341,13 +367,14 @@ impl DatabaseDriver for MysqlDriver {
         config: ConnectionConfig,
         secret: Option<Secret>,
     ) -> Result<ConnectionSummary, DatabaseError> {
-        let (host, port, database, user) = match config {
+        let (host, port, database, user, ssl_mode) = match config {
             ConnectionConfig::Mysql {
                 host,
                 port,
                 database,
                 user,
-            } => (host, port, database, user),
+                ssl_mode,
+            } => (host, port, database, user, ssl_mode.unwrap_or_default()),
             other => {
                 return Err(DatabaseError::InvalidConfig {
                     message: format!("expected a Mysql config, got {:?}", other.kind()),
@@ -360,6 +387,7 @@ impl DatabaseDriver for MysqlDriver {
             database.as_deref(),
             &user,
             secret.as_ref().map(|s| s.expose()),
+            ssl_mode,
         )?;
         Ok(ConnectionSummary {
             id: ConnectionId("test".into()),
