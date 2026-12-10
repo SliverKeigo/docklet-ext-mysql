@@ -1,0 +1,20 @@
+[package]
+name = "docklet-ext-mysql"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "MySQL driver for Docklet"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "docklet-driver-mysql"
+path = "src/main.rs"
+
+[dependencies]
+async-trait = "0.1"
+docklet-driver-api = { git = "https://github.com/SliverKeigo/docklet-driver-api.git", tag = "v0.1.2", features = ["protocol"] }
+mysql = { version = "25", default-features = false, features = ["minimal"] }
+
+[dev-dependencies]
+futures-executor = "0.3"
