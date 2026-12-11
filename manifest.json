@@ -3,8 +3,8 @@
   "kind": "mysql",
   "name": "MySQL",
   "description": "MySQL 5.7 / 8.x 及 MariaDB（纯 Rust 实现，无需 libmysqlclient）",
-  "version": "0.1.1",
-  "apiVersion": "0.1.3",
+  "version": "0.1.2",
+  "apiVersion": "0.1.4",
   "executable": "docklet-driver-mysql",
   "settings": []
 }
