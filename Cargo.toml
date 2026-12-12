@@ -14,7 +14,7 @@ path = "src/main.rs"
 [dependencies]
 async-trait = "0.1"
 docklet-driver-api = { git = "https://github.com/SliverKeigo/docklet-driver-api.git", tag = "v0.1.4", features = ["protocol"] }
-mysql = { version = "25", default-features = false, features = ["minimal", "rustls-tls"] }
+mysql = { version = "28", default-features = false, features = ["minimal", "rustls-tls-ring"] }
 
 [dev-dependencies]
 futures-executor = "0.3"
